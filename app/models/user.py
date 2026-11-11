@@ -4,7 +4,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
-from app.database import Base
+from app.database import Base, BigIntPK
 
 
 class UserRole(str, enum.Enum):
@@ -16,7 +16,7 @@ class UserRole(str, enum.Enum):
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigIntPK, primary_key=True, autoincrement=True)
     college_id = Column(String(100), nullable=False, unique=True)
     name = Column(String(255), nullable=False)
     email = Column(String(255), nullable=False, unique=True)

@@ -10,7 +10,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
-from app.database import Base
+from app.database import Base, BigIntPK
 
 
 class StaffRating(Base):
@@ -20,7 +20,7 @@ class StaffRating(Base):
     """
     __tablename__ = "staff_ratings"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigIntPK, primary_key=True, autoincrement=True)
     student_id = Column(BigInteger, ForeignKey("users.id"), nullable=False)
     staff_id = Column(BigInteger, ForeignKey("users.id"), nullable=False)
     complaint_id = Column(BigInteger, ForeignKey("complaints.id"), nullable=False)
@@ -59,7 +59,7 @@ class StaffRatingSummary(Base):
     """
     __tablename__ = "staff_rating_summary"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigIntPK, primary_key=True, autoincrement=True)
     staff_id = Column(BigInteger, ForeignKey("users.id"), unique=True, nullable=False)
     total_ratings = Column(Integer, default=0, nullable=False)
     average_rating = Column(Float, default=0.0, nullable=False)

@@ -1,13 +1,11 @@
 import json
 import logging
-import os
 import sys
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from datetime import datetime, timezone
 
-from alembic.config import Config as AlembicConfig
-from alembic.script import ScriptDirectory
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect, Query
 from fastapi.exceptions import RequestValidationError
@@ -23,7 +21,7 @@ from app.core.redis_client import close_redis, init_redis  # canonical Redis cli
 from app.core.connection_manager import manager
 from app.core.scheduler import start_scheduler
 from app.config import get_settings
-from app.database import SessionLocal
+from app.database import SessionLocal, create_all_tables
 from app.exceptions import AppException
 from app.auth.jwt_handler import decode_token, is_token_blacklisted
 from app.ml.predictor import get_predictor
@@ -144,41 +142,28 @@ def priority_job():
         db.close()
 
 
-def log_migration_status() -> None:
-    alembic_config = AlembicConfig("alembic.ini")
-    script = ScriptDirectory.from_config(alembic_config)
-    head_revision = script.get_current_head()
-
-    db = SessionLocal()
+def prepare_database() -> None:
+    """Create missing tables (dev-friendly) and log whether the DB is reachable."""
+    settings = get_settings()
     try:
-        current_revision = db.execute(
-            text("SELECT version_num FROM alembic_version")
-        ).scalar()
-        if not current_revision:
-            logger.warning(
-                {
-                    "message": "No migrations applied. Run `alembic upgrade head` to initialize the schema.",
-                    "head": head_revision,
-                }
-            )
-        elif current_revision != head_revision:
-            logger.warning(
-                {
-                    "message": (
-                        "Database migration is not at head. "
-                        f"Current: {current_revision}. Head: {head_revision}. "
-                        "Run `alembic upgrade head` before deploying."
-                    )
-                }
-            )
-    except Exception:
-        logger.warning(
+        if settings.AUTO_CREATE_TABLES:
+            create_all_tables()
+        db = SessionLocal()
+        try:
+            db.execute(text("SELECT 1"))
+        finally:
+            db.close()
+        logger.info({"message": "Database ready", "dialect": "sqlite" if settings.is_sqlite else "server"})
+    except Exception as exc:
+        logger.error(
             {
-                "message": "No migrations applied. Run `alembic upgrade head` to initialize the schema."
+                "message": (
+                    "Database is not reachable. Check DATABASE_URL in .env and that the "
+                    "database server is running; then run `python create_tables.py`."
+                ),
+                "error": type(exc).__name__,
             }
         )
-    finally:
-        db.close()
 
 
 @asynccontextmanager
@@ -187,17 +172,16 @@ async def lifespan(app: FastAPI):
     if settings.APP_ENV == "production" and "*" in settings.ALLOWED_ORIGINS:
         raise RuntimeError("Wildcard CORS origins are not allowed in production")
 
-    log_migration_status()
+    prepare_database()
+    Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
     await init_redis()
     if get_predictor().load():
         logger.info("ML model loaded")
     else:
         logger.warning("ML model not available")
 
-    # Scheduler guard for uvicorn --reload (see app/core/scheduler.py for details).
-    # Only start real background work in the actual worker process.
-    if os.environ.get("RUN_MAIN") != "true":
-        logger.info({"message": "Skipping background schedulers in uvicorn reloader parent (RUN_MAIN != true)"})
+    if not settings.SCHEDULER_ENABLED:
+        logger.info({"message": "Background scheduler disabled (SCHEDULER_ENABLED=false)"})
         yield
         await close_redis()
         return
@@ -417,7 +401,7 @@ async def websocket_notifications(websocket: WebSocket, token: str = Query(..., 
         except WebSocketDisconnect:
             pass
         finally:
-            manager.disconnect(user_id)
+            manager.disconnect(user_id, websocket)
     except Exception as exc:
         logger.exception("WS notifications error: %s", exc)
         try:

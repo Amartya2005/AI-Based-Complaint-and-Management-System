@@ -103,8 +103,10 @@ def _check_attachment_permission(complaint: Complaint, current_user: User, requi
     if current_user.role == UserRole.STUDENT:
         if complaint.student_id != current_user.id:
             raise HTTPException(status_code=403, detail="Not your complaint")
-        if require_uploader and complaint.status not in (ComplaintStatus.PENDING, ComplaintStatus.IN_PROGRESS):
-            raise HTTPException(status_code=403, detail="Can only attach to PENDING or IN_PROGRESS complaints")
+        if require_uploader and complaint.status not in (
+            ComplaintStatus.PENDING, ComplaintStatus.ASSIGNED, ComplaintStatus.IN_PROGRESS
+        ):
+            raise HTTPException(status_code=403, detail="Can only attach to open (unresolved) complaints")
         # for list/view (no require_uploader) allow resolved/others per complaint detail auth
         return
     if current_user.role == UserRole.STAFF:

@@ -49,6 +49,14 @@ export const login = async (email, password) => {
 };
 
 export const logout = () => {
+  // Revoke the token server-side (best effort), then clear local state.
+  const token = getCurrentUser()?.token;
+  if (token) {
+    // Pass the header explicitly: request interceptors run after localStorage is cleared.
+    api
+      .post("/auth/logout", null, { headers: { Authorization: `Bearer ${token}` } })
+      .catch(() => {});
+  }
   localStorage.removeItem("user");
 };
 

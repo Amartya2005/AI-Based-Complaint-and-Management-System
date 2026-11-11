@@ -1,0 +1,33 @@
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+venv/
+.venv/
+env/
+
+# Local runtime data
+*.db
+*.sqlite3
+uploads/
+data/
+app/ml/models/*.joblib
+app/ml/models/*.pkl
+*.log
+
+# Frontend
+client/node_modules/
+client/dist/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

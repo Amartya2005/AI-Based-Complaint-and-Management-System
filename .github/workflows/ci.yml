@@ -1,6 +1,6 @@
 # =============================================================================
 # GitHub Actions CI for CCMS
-# - Backend: runs pytest against real MySQL + Redis service containers
+# - Backend: pytest + boot/login smoke test on a fresh SQLite database
 # - Frontend: lint + production build
 # Triggers on push/PR to main (adjust branch if your default is different)
 # =============================================================================
@@ -17,32 +17,6 @@ jobs:
   backend-test:
     runs-on: ubuntu-latest
 
-    services:
-      mysql:
-        image: mysql:8
-        env:
-          MYSQL_ROOT_PASSWORD: testrootpass
-          MYSQL_DATABASE: ComplaintManagement
-          MYSQL_ROOT_HOST: "%"
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -ptestrootpass"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-          --health-start-period=20s
-
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd="redis-cli ping"
-          --health-interval=5s
-          --health-timeout=3s
-          --health-retries=5
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -58,29 +32,27 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
-      - name: Wait for MySQL / prepare DB (alembic or create tables)
-        run: |
-          # Use the test DB URL with service container host
-          export DATABASE_URL="mysql+pymysql://root:testrootpass@127.0.0.1:3306/ComplaintManagement"
-          export REDIS_URL="redis://127.0.0.1:6379/0"
-          # Run any pending migrations or the test schema bootstrap used in CI/tests
-          python -m alembic upgrade head || echo "Alembic may need stamp in real runs; tests use their own sqlite mostly but we exercise prod path"
-          # The integration tests will create their own test schema via conftest fixtures (sqlite in-mem).
-          # We mainly ensure the backend can import and basic connectivity works.
-
       - name: Run backend tests (pytest)
         env:
-          DATABASE_URL: "mysql+pymysql://root:testrootpass@127.0.0.1:3306/ComplaintManagement"
-          REDIS_URL: "redis://127.0.0.1:6379/0"
-          # Use a test secret (validator allows in CI as long as >=32)
           SECRET_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
           APP_ENV: "development"
-          DEBUG: "false"
-          # Disable email / external in CI
           EMAIL_ENABLED: "false"
           NOTIFICATIONS_ENABLED: "false"
         run: |
           python -m pytest --tb=short -q
+
+      - name: Smoke test (fresh SQLite database, real server)
+        env:
+          SECRET_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          LOCAL_QWEN_ROUTING_ENABLED: "false"
+        run: |
+          python seed.py
+          uvicorn app.main:app --port 8000 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/api/health && break; sleep 1; done
+          TOKEN=$(curl -sf -X POST http://localhost:8000/auth/login \
+            -d "username=admin@giet.edu&password=Admin@123" | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+          curl -sf http://localhost:8000/complaints/ -H "Authorization: Bearer $TOKEN" > /dev/null
+          echo "Smoke test passed"
 
   frontend-build:
     runs-on: ubuntu-latest

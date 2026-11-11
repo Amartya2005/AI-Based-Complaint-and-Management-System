@@ -1,14 +1,14 @@
 from sqlalchemy import Column, BigInteger, String, Text, DateTime, ForeignKey, Enum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
-from app.database import Base
+from app.database import Base, BigIntPK
 from app.models.complaint import ComplaintStatus
 
 
 class ComplaintStatusHistory(Base):
     __tablename__ = "complaint_status_history"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigIntPK, primary_key=True, autoincrement=True)
     complaint_id = Column(BigInteger, ForeignKey("complaints.id"), nullable=False)
     changed_by = Column(BigInteger, ForeignKey("users.id"), nullable=False)
     old_status = Column(Enum(ComplaintStatus), nullable=True)

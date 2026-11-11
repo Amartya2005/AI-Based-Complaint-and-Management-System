@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field, field_validator
-from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import List, Optional
 from datetime import datetime
 from app.models.complaint import ComplaintCategory, ComplaintStatus
+from app.schemas.attachment import AttachmentResponse
 
 
 class ComplaintCreate(BaseModel):
@@ -36,8 +37,12 @@ class ComplaintOut(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("priority_level", mode="before")
+    @classmethod
+    def enum_to_value(cls, value):
+        return getattr(value, "value", value)
 
 
 class AssignComplaint(BaseModel):
@@ -54,3 +59,35 @@ class UpdateComplaintStatus(BaseModel):
         if value is None:
             return None
         return value.strip() or None
+
+
+class StatusHistoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    complaint_id: int
+    old_status: Optional[ComplaintStatus] = None
+    new_status: ComplaintStatus
+    remarks: Optional[str] = None
+    changed_by: int
+    changed_by_name: Optional[str] = None
+    changed_at: datetime
+
+
+class ComplaintRatingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    staff_id: int
+    rating: int
+    feedback: Optional[str] = None
+    created_at: datetime
+
+
+class ComplaintDetailOut(ComplaintOut):
+    student_name: Optional[str] = None
+    assignee_name: Optional[str] = None
+    department_name: Optional[str] = None
+    status_history: List[StatusHistoryOut] = Field(default_factory=list)
+    attachments: List[AttachmentResponse] = Field(default_factory=list)
+    rating: Optional[ComplaintRatingOut] = None

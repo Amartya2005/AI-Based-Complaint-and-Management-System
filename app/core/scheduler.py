@@ -1,16 +1,15 @@
 """
 APScheduler jobs for CCMS, including weekly ML retrain.
 
-Scheduler start is guarded against uvicorn --reload (which spawns two processes).
-Only the actual worker process (where RUN_MAIN=true) will register/start jobs.
-For production use without --reload (recommended), the guard has no effect.
-Alternative (more robust for multi-process): configure APScheduler with RedisJobStore.
+Jobs are registered from the FastAPI lifespan. Under `uvicorn --reload` the
+reloader parent never imports the app, so only the worker process runs them.
+When running several API workers, set SCHEDULER_ENABLED=false on all but one.
 """
 import logging
-import os
 from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import SessionLocal
 from app.ml.trainer import train as train_model
 
@@ -26,7 +25,7 @@ def retrain_model_if_sufficient() -> dict:
         # Count complaints with dept assigned
         from app.models.complaint import Complaint
         count = db.query(Complaint).filter(Complaint.department_id.isnot(None)).count()
-        if count >= 50:
+        if count >= get_settings().ML_MIN_TRAINING_SAMPLES:
             logger.info("Weekly ML retrain: sufficient data (%s), starting train", count)
             result = train_model(db)
             logger.info("Weekly ML retrain result: %s", result)
@@ -42,15 +41,7 @@ def retrain_model_if_sufficient() -> dict:
 
 
 def start_scheduler(scheduler: BackgroundScheduler) -> None:
-    """Register the weekly Sunday 2am ML retrain job.
-
-    Guard: under `uvicorn --reload` the reloader parent process has RUN_MAIN unset
-    (or different); we only start the real background scheduler in the worker
-    (RUN_MAIN=true). This prevents duplicate job registration / double execution.
-    """
-    if os.environ.get("RUN_MAIN") != "true":
-        logger.info("Skipping ML retrain scheduler registration (uvicorn reloader parent or RUN_MAIN != true)")
-        return
+    """Register the weekly Sunday 2am ML retrain job."""
 
     scheduler.add_job(
         retrain_model_if_sufficient,

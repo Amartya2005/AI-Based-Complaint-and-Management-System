@@ -24,8 +24,8 @@ RUN rm -rf /usr/share/nginx/html/*
 # Copy built React app
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-# NOTE: Custom nginx.conf is provided at runtime via volume mount in docker-compose.prod.yml
-# (nginx image default.conf will be overridden by ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro)
+# NOTE: The full nginx.conf (SPA + API proxy) is mounted at runtime by the compose
+# files: ./nginx/nginx.conf -> /etc/nginx/nginx.conf
 # This keeps the frontend image lean and config external (good for env-specific proxies).
 
 # Expose HTTP

@@ -1,6 +1,6 @@
 from typing import List, Optional  # List already used for old list endpoint
 
-from fastapi import APIRouter, Depends, Request, UploadFile, File, Query, HTTPException
+from fastapi import APIRouter, Depends, Request, Response, UploadFile, File, Query, HTTPException
 from datetime import datetime
 import tempfile
 from pathlib import Path
@@ -10,7 +10,7 @@ from starlette.responses import FileResponse
 from app.auth.dependencies import get_current_user, require_roles
 from app.config import get_settings
 from app.dependencies import get_db
-from app.exceptions import NotFoundException
+from app.exceptions import BadRequestException, NotFoundException
 from app.models.complaint import Complaint
 from app.models.user import User, UserRole
 from app.rate_limiter import limiter
@@ -53,6 +53,7 @@ router = APIRouter(prefix="/complaints", tags=["Complaints"])
 def submit_complaint(
     data: ComplaintCreate,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(UserRole.STUDENT)),
 ):
@@ -193,7 +194,10 @@ def reassign_complaint_endpoint(
             "COMPLAINT_NOT_FOUND",
         )
 
-    new_staff = reassign_complaint(db, complaint)
+    try:
+        reassign_complaint(db, complaint)
+    except ValueError as exc:
+        raise BadRequestException(str(exc), "NO_STAFF_AVAILABLE")
     db.refresh(complaint)
     # invalidate detail + list caches
     run_async(cache_delete(f"complaints:{complaint_id}"))

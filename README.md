@@ -1,4 +1,4 @@
-﻿# College Complaint Management System
+# College Complaint Management System
 
 [![CI](https://github.com/Amartya2005/AI-Based-Complaint-and-Management-System/actions/workflows/ci.yml/badge.svg)](https://github.com/Amartya2005/AI-Based-Complaint-and-Management-System/actions/workflows/ci.yml)
 
@@ -23,7 +23,7 @@ This README describes the current implementation in this repository, including w
 - [Database Model](#database-model)
 - [Project Structure](#project-structure)
 - [Prerequisites](#prerequisites)
-- [Quick Start (Dev)](#quick-start-dev)
+- [Quick Start](#quick-start)
 - [Environment Variables](#environment-variables)
 - [Local Setup](#local-setup)
 - [Running the System](#running-the-system)
@@ -31,39 +31,56 @@ This README describes the current implementation in this repository, including w
 - [Operational Notes and Current Limitations](#operational-notes-and-current-limitations)
 - [Troubleshooting](#troubleshooting)
 
-## Quick Start (Dev)
+## Quick Start
 
-The fastest way to get a working dev environment with Redis (for JWT blacklist + caching) and MySQL:
+You need **Python 3.10+** and **Node.js 20+**. Nothing else: the backend uses a local
+SQLite database by default, and Redis / MySQL / Ollama are all optional.
+
+**1. Backend** (from the project root):
 
 ```bash
-# 1. Start the supporting services (MySQL + Redis)
-docker compose -f docker-compose.dev.yml up -d
+python -m venv venv
+# Windows:      venv\Scripts\activate
+# macOS/Linux:  source venv/bin/activate
+pip install -r requirements.txt
+python seed.py                     # creates ccms.db with demo users, departments, complaints
+uvicorn app.main:app --reload --port 8000
+```
 
-# 2. (Optional) Wait for healthchecks
-docker compose -f docker-compose.dev.yml ps
+**2. Frontend** (in a second terminal):
 
-# 3. Activate venv + install deps (once)
-# python -m venv venv
-# .\venv\Scripts\Activate.ps1   # Windows
-# pip install -r requirements.txt
-
-# 4. Ensure .env exists (copy from .env.example and adjust passwords/SECRET_KEY)
-# python -c "import secrets; print('SECRET_KEY=', secrets.token_hex(32))"
-
-# 5. Run backend locally (FastAPI is NOT in the compose file yet)
-.\venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
-
-# 6. In another terminal, run the frontend
+```bash
 cd client
+npm install
 npm run dev
 ```
 
-- Backend: http://localhost:8000 (docs at /docs)
-- Frontend: http://localhost:5173
-- Redis will now be reachable → logout actually revokes tokens, caching works.
-- MySQL data is persisted in the `mysql_dev_data` docker volume.
+Open http://localhost:5173 and log in with a demo account (enter the captcha shown):
 
-See "Local Setup" and "Running the System" below for more details and non-Docker options.
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `admin@giet.edu` | `Admin@123` |
+| Staff | `staff_it@giet.edu` | `Staff@123` |
+| Student | `student01@giet.edu` | `Student@123` |
+
+API docs: http://localhost:8000/docs
+
+Optional: copy `.env.example` to `.env` and set `SECRET_KEY` (otherwise a temporary key
+is generated on each start and you will be logged out whenever the backend restarts):
+
+```bash
+python -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32))"
+```
+
+### Quick Start with Docker (everything in containers)
+
+```bash
+docker compose up --build
+```
+
+This starts MySQL, Redis, the backend and the frontend, and seeds demo data on first start.
+Open http://localhost:8080 (API docs at http://localhost:8000/docs). Stop with
+`docker compose down` (add `-v` to also delete the database).
 
 ## System Overview
 
@@ -512,6 +529,7 @@ All routes below are currently mounted directly on the backend root.
 | Method | Endpoint | Access | Purpose |
 | --- | --- | --- | --- |
 | `POST` | `/auth/login` | Public | Login using `username=email` and `password`; returns JWT |
+| `POST` | `/auth/logout` | Authenticated | Revoke the current JWT |
 
 ### Users
 
@@ -531,6 +549,13 @@ All routes below are currently mounted directly on the backend root.
 | `PATCH` | `/complaints/{complaint_id}/assign` | Admin | Assign complaint to a specific staff member |
 | `PATCH` | `/complaints/{complaint_id}/status` | Staff | Update complaint status |
 | `PATCH` | `/complaints/{complaint_id}/reassign` | Admin | Smart reassign complaint based on ratings/workload |
+| `GET` | `/complaints/{complaint_id}` | Owner / assignee / admin | Complaint detail with history, attachments and rating |
+| `GET` | `/complaints/{complaint_id}/history` | Owner / assignee / admin | Status history timeline |
+| `POST` | `/complaints/{complaint_id}/attachments` | Owner / assignee / admin | Upload a file (max 5MB: pdf, png, jpg, jpeg, docx, txt) |
+| `GET` | `/complaints/{complaint_id}/attachments` | Owner / assignee / admin | List attachments |
+| `GET` | `/complaints/{complaint_id}/attachments/{id}` | Owner / assignee / admin | Download an attachment |
+| `DELETE` | `/complaints/{complaint_id}/attachments/{id}` | Uploader / admin | Delete an attachment |
+| `GET` | `/complaints/export/pdf` | Admin | Server-side PDF report (requires the optional `weasyprint` package) |
 
 Supported complaint sort values:
 
@@ -551,6 +576,17 @@ Supported complaint sort values:
 | Method | Endpoint | Access | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/departments/` | Public | List all departments for dropdowns |
+| `POST` | `/admin/departments/` | Admin | Create a department |
+| `PATCH` | `/admin/departments/{id}` | Admin | Update a department |
+| `DELETE` | `/admin/departments/{id}` | Admin | Delete an unused department |
+
+### ML classifier (optional)
+
+| Method | Endpoint | Access | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/admin/ml/status` | Admin | Whether a trained model is loaded |
+| `POST` | `/admin/ml/retrain` | Admin | Train on complaints with a department (needs `ML_MIN_TRAINING_SAMPLES`) |
+| `POST` | `/admin/ml/predict` | Admin | Predict a department for a title/description |
 
 ### Ratings
 
@@ -690,7 +726,7 @@ Key fields:
 
 ### `attachments`
 
-The repository includes an attachment model scaffold, but there is no active upload API or frontend flow for attachments yet.
+Uploaded files are stored under `UPLOAD_DIR/<complaint_id>/`; this table stores the stored filename, original name, size, MIME type and uploader. Upload/download is available via the API (no frontend flow yet).
 
 ## Project Structure
 
@@ -727,152 +763,85 @@ The repository includes an attachment model scaffold, but there is no active upl
 
 ## Prerequisites
 
-Recommended local environment:
-
-- Python 3.x
-- Node.js and npm
-- MySQL or MariaDB
-
-You also need a database user with permission to create or access the target database named in `DATABASE_URL`.
+- Python 3.10 or newer
+- Node.js 20 or newer (with npm)
+- Optional: MySQL/MariaDB (SQLite is used by default), Redis, Docker, Ollama
 
 ## Environment Variables
 
-The backend reads configuration from a root `.env` file.
+The backend reads configuration from environment variables or a root `.env` file
+(copy `.env.example`). Every setting has a working default for local development.
 
-Required and supported settings:
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | `sqlite:///./ccms.db` | SQLAlchemy URL. For MySQL: `mysql+pymysql://user:pass@host:3306/ComplaintManagement` |
+| `SECRET_KEY` | temporary random key (dev only) | JWT signing secret, 32+ characters. Required when `APP_ENV` is not `development` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | JWT lifetime in minutes |
+| `REDIS_URL` | empty (disabled) | e.g. `redis://localhost:6379/0` for shared rate limits and token revocation |
+| `ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated CORS origins |
+| `LOCAL_QWEN_ROUTING_ENABLED` | `true` | Use Ollama for department routing when it is running (keyword fallback otherwise) |
+| `AUTO_CREATE_TABLES` | `true` | Create missing tables on startup |
+| `SCHEDULER_ENABLED` | `true` | Hourly priority recalculation and weekly ML retrain |
+| `APP_ENV` | `development` | `development`, `staging` or `production` |
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `DATABASE_URL` | Yes | None | SQLAlchemy database connection string |
-| `SECRET_KEY` | Yes | None | JWT signing secret |
-| `ALGORITHM` | No | `HS256` | JWT signing algorithm |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `60` | JWT lifetime in minutes |
-
-Example `.env`:
-
-```env
-DATABASE_URL=mysql+pymysql://root:password@localhost/ccms
-SECRET_KEY=change_this_to_a_long_random_secret
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=60
-```
+See `.env.example` for the full list (rate limits, SMTP, ML, uploads).
 
 ## Local Setup
 
-### 1. Clone or open the repository
-
-```bash
-cd "AI complaint Classifier and Management system"
-```
-
-### 2. Create and activate a Python virtual environment
-
-Windows PowerShell:
-
-```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-```
-
-macOS/Linux:
+### 1. Python environment
 
 ```bash
 python -m venv venv
-source venv/bin/activate
-```
-
-### 3. Install backend dependencies
-
-```bash
+# Windows PowerShell:  .\venv\Scripts\Activate.ps1
+# macOS/Linux:         source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 4. Create the `.env` file
-
-Add the environment variables shown above.
-
-### 5. Create database tables
-
-From the project root:
+### 2. (Optional) configure `.env`
 
 ```bash
-python create_tables.py
+cp .env.example .env      # Windows: copy .env.example .env
 ```
 
-What this does:
-
-- reads `DATABASE_URL`
-- creates the database if it does not exist
-- runs SQLAlchemy `create_all()` for the current model set
-
-### 6. Run migration helper if upgrading an older database
-
-If you are using an older complaint table that does not yet have priority columns, run:
+To use MySQL instead of SQLite, either point `DATABASE_URL` at your own server or start
+one with Docker:
 
 ```bash
-python migrate_db.py
+docker compose -f docker-compose.dev.yml up -d
 ```
 
-This migration adds:
+and set in `.env`:
 
-- `priority_score`
-- `severity_score`
-- `impact_score`
-- `aging_score`
-- `priority_level`
+```env
+DATABASE_URL=mysql+pymysql://root:ccms_dev_password@127.0.0.1:3306/ComplaintManagement
+REDIS_URL=redis://localhost:6379/0
+```
 
-and related indexes.
-
-For a brand-new database created from current models, this step is usually not necessary.
-
-### 7. Seed the initial admin account
+### 3. Create tables and demo data
 
 ```bash
 python seed.py
 ```
 
-Default seeded admin:
+`seed.py` creates the schema if needed (for MySQL it is also fine to run
+`python create_tables.py` first, which additionally creates the database itself) and then
+loads demo data: 1 admin, 5 departments, 4 staff, 15 students and 40 complaints. It is
+idempotent. Departments can also be managed via the `/admin/departments` API.
 
-- Email: `admin@college.edu`
-- Password: `Admin@1234`
-- College ID: `ADMIN001`
-
-Change these credentials in `scripts/seed.py` before production use.
-
-### 8. Seed or insert departments
-
-Important:
-
-- The application has a department list endpoint and department dropdowns.
-- This repository does not currently include a department creation UI or a department seed script.
-- If you want department-based routing and dropdowns to work properly, insert department rows manually.
-
-Example SQL:
-
-```sql
-INSERT INTO departments (name, code) VALUES
-('Hostel Administration', 'HOSTEL'),
-('Academic Affairs', 'ACADEMIC'),
-('General Administration', 'ADMIN');
-```
+If you have a database from an older version of this project, run `python migrate_db.py`
+once to add newer columns.
 
 ## Running the System
 
 ### Start the backend
 
-From the project root:
-
 ```bash
-uvicorn app.main:app --reload --port 5173
+uvicorn app.main:app --reload --port 8000
 ```
 
-Backend will be available at:
-
-- `http://localhost:5173`
+Backend: `http://localhost:8000` (docs at `/docs`).
 
 ### Start the frontend
-
-In a second terminal:
 
 ```bash
 cd client
@@ -880,9 +849,14 @@ npm install
 npm run dev
 ```
 
-Frontend will be available at:
+Frontend: `http://localhost:5173`. Vite proxies API calls to port 8000.
 
-- `http://localhost:5173`
+### Run the tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
 
 ### Frontend scripts
 
@@ -914,11 +888,11 @@ docker compose -f docker-compose.prod.yml up --build -d
 
 # Verify
 curl -I http://localhost/          # should return 200 + React index
-docker compose -f docker-compose.prod.yml exec backend pytest --tb=short -q
+curl http://localhost/api/health
 ```
 
 - `frontend` service runs Nginx (React SPA + gzip + security headers + proxy for `/api/*`, `/ws/*`, and direct API paths used by the current frontend for compatibility).
-- `backend` runs uvicorn (2 workers) with non-root user.
+- `backend` runs uvicorn (1 worker by default, `WEB_CONCURRENCY` to change; keep `SCHEDULER_ENABLED=true` on only one instance) with a non-root user.
 - Persistent volumes: `./data/mysql`, `./data/uploads`, `./data/ml_models` (ML models and uploads are bind-mounted, never copied into the image).
 - All services use `restart: unless-stopped`.
 - Healthchecks on mysql/redis + backend.
@@ -949,14 +923,14 @@ See `app/services/user_service.py:delete_user` and the 409 `ConflictException`.
 - Lifespan guard: production + "*" in ALLOWED_ORIGINS → hard error.
 - Security response headers middleware (X-Content-Type-Options, X-Frame-Options, etc.).
 - Structured JSON logging.
-- Alembic head check on startup (warnings if not current).
+- Startup database check with a clear log message if the database is unreachable.
 
 ## Operational Notes and Current Limitations
 
 - The current classification path is keyword-based and logs predictions; it is not yet a full deployed ML inference pipeline.
-- Notifications are database-backed and fetched by the UI; there is no websocket-based real-time push channel yet.
-- The attachment model exists in the backend, but attachment upload/download is not exposed in the current API/UI.
-- Department listing exists, but department creation/management is not yet exposed in the UI.
+- Notifications are database-backed and fetched by the UI. A WebSocket endpoint (`/ws/notifications?token=<jwt>`) exists, but notifications are not pushed through it yet.
+- Attachment upload/download is available in the API but not yet in the UI.
+- Departments can be managed through the `/admin/departments` API, but not yet in the UI.
 - The admin UI supports creating student and staff users; the API itself can create any role if called directly by an admin.
 - User deletion is intentionally blocked (409) when the user has associated complaints (see Production Notes for the exact policy and "deactivate instead" guidance).
 - The admin PDF export is generated client-side from dashboard data; no extra reporting table is required for it.
@@ -967,10 +941,11 @@ See `app/services/user_service.py:delete_user` and the 409 `ConflictException`.
 
 Check:
 
-- `.env` exists in the repository root
-- `DATABASE_URL` is valid
-- MySQL/MariaDB is running
-- required Python packages are installed
+- you activated the virtual environment and ran `pip install -r requirements.txt`
+- if you set `DATABASE_URL` to MySQL, the server is running and the URL is valid
+  (URL-encode special characters in the password, e.g. `@` -> `%40`)
+- if `APP_ENV` is not `development`, `SECRET_KEY` is set to 32+ characters
+- the startup log: database problems are reported with a clear message
 
 ### Frontend cannot reach backend
 
@@ -984,16 +959,16 @@ Check:
 
 Check:
 
-- you ran `python seed.py`
-- the admin row exists in the `users` table
-- the account is active
+- you ran `python seed.py` (demo admin: `admin@giet.edu` / `Admin@123`)
+- you typed the captcha exactly (it is case-sensitive; click it to refresh)
 - you are logging in with email, not college ID
+- if you were logged in before a backend restart without `SECRET_KEY` set, log in again
 
 ### Department dropdown is empty
 
 Check:
 
-- rows exist in the `departments` table
+- you ran `python seed.py`, or created departments via `POST /admin/departments/`
 - `GET /departments/` returns data
 
 ### Complaints are not escalating over time

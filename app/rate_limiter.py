@@ -7,10 +7,11 @@ local development available if Redis temporarily disconnects.
 """
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from slowapi import Limiter
+
+from app.config import get_settings
 
 
 def client_ip_key(request: Any) -> str:
@@ -22,10 +23,12 @@ def client_ip_key(request: Any) -> str:
     return getattr(client, "host", None) or "unknown"
 
 
+_settings = get_settings()
+
 limiter = Limiter(
     key_func=client_ip_key,
-    storage_uri=os.getenv("REDIS_URL", "memory://"),
-    default_limits=[os.getenv("RATE_LIMIT_DEFAULT", "100/minute")],
+    storage_uri=_settings.REDIS_URL or "memory://",
+    default_limits=[_settings.RATE_LIMIT_DEFAULT],
     headers_enabled=True,
     in_memory_fallback_enabled=True,
 )

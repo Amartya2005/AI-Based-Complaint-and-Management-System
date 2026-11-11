@@ -1,43 +1,49 @@
 """
 create_tables.py  -- idempotent schema bootstrap
 Run once (or safely multiple times):
+    python create_tables.py          # from the project root
     python scripts/create_tables.py
+
+Works with SQLite (default) and MySQL/MariaDB. For MySQL the database named in
+DATABASE_URL is created first if it does not exist.
 """
-import sys
 import os
+import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-import pymysql
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
 from app.config import get_settings
 
 settings = get_settings()
 
-def ensure_database():
-    url = settings.DATABASE_URL
-    rest = url.replace("mysql+pymysql://", "")
-    userpass, hostpath = rest.split("@", 1)
-    user, password = userpass.split(":", 1)
-    password = password.replace("%40", "@")
-    hostport, dbname = hostpath.split("/", 1)
-    host, port = (hostport.split(":") + ["3306"])[:2]
 
-    conn = pymysql.connect(host=host, port=int(port), user=user, password=password)
-    cursor = conn.cursor()
-    cursor.execute(f"CREATE DATABASE IF NOT EXISTS `{dbname}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
-    conn.commit()
-    cursor.close()
-    conn.close()
+def ensure_database() -> None:
+    url = make_url(settings.DATABASE_URL)
+    if url.get_backend_name() != "mysql":
+        print(f"[OK] Using {url.get_backend_name()} database: {url.database}")
+        return
+    dbname = url.database
+    server_engine = create_engine(url.set(database=None))
+    with server_engine.connect() as conn:
+        conn.execute(
+            text(f"CREATE DATABASE IF NOT EXISTS `{dbname}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+        )
+        conn.commit()
+    server_engine.dispose()
     print(f"[OK] Database '{dbname}' is ready.")
 
-def create_tables():
-    from app.database import engine, Base
-    import app.models  # registers all ORM models
 
-    Base.metadata.create_all(bind=engine, checkfirst=True)
+def create_tables() -> None:
+    from app.database import Base, create_all_tables
+
+    create_all_tables()
     print("[OK] All tables created (or already exist):")
     for table in Base.metadata.sorted_tables:
         print(f"     - {table.name}")
+
 
 if __name__ == "__main__":
     print("=" * 50)
@@ -46,4 +52,4 @@ if __name__ == "__main__":
     ensure_database()
     create_tables()
     print()
-    print("Done! Run 'python scripts/seed.py' next to create the admin account.")
+    print("Done! Run 'python seed.py' next to load demo users, departments and complaints.")

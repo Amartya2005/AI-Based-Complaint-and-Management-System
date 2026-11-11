@@ -3,7 +3,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from app.dependencies import get_db
-from app.auth.jwt_handler import decode_token
+from app.auth.jwt_handler import decode_token, is_token_blacklisted
 from app.models.user import User, UserRole
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -18,6 +18,12 @@ def get_current_user(
     Raises 401 if token is invalid or user not found / inactive.
     """
     payload = decode_token(token)
+    if is_token_blacklisted(payload.get("jti")):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     user_id: int = payload.get("sub")
     if user_id is None:
         raise HTTPException(

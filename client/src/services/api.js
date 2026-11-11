@@ -28,6 +28,12 @@ api.interceptors.response.use(
     (response) => response,
     (error) => {
         if (error.response) {
+            // The backend returns { error: { code, message, ... } }. Expose the message
+            // as `detail` too, which is what the pages read when showing errors.
+            const data = error.response.data;
+            if (data && typeof data === 'object' && data.detail === undefined && data.error?.message) {
+                data.detail = data.error.message;
+            }
             // Real HTTP error — log the actual status so it's visible in console
             console.error(
                 `[API Error] ${error.config?.method?.toUpperCase()} ${error.config?.url}`,

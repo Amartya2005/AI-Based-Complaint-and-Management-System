@@ -7,10 +7,7 @@ FROM python:3.11-slim AS builder
 
 WORKDIR /app
 
-# Install build dependencies (for packages that need compilation, e.g. some mysqlclient fallbacks, but pymysql is pure)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
+# All dependencies ship prebuilt wheels for Python 3.11, so no compiler is needed.
 
 COPY requirements.txt .
 
@@ -40,6 +37,7 @@ USER appuser
 
 EXPOSE 8000
 
-# Production uvicorn: no --reload, multiple workers
-# Note: --workers 2 (or use $WEB_CONCURRENCY). For containers often 1 + gunicorn/uvicorn workers tuned to CPU.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# Production uvicorn: no --reload. One worker by default because each worker runs
+# the background scheduler; raise WEB_CONCURRENCY only together with
+# SCHEDULER_ENABLED=false on extra instances.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY:-1}"]

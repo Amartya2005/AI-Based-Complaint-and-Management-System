@@ -4,7 +4,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
-from app.database import Base
+from app.database import Base, BigIntPK
 
 
 class ComplaintCategory(str, enum.Enum):
@@ -31,7 +31,7 @@ class PriorityLevel(str, enum.Enum):
 class Complaint(Base):
     __tablename__ = "complaints"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(BigIntPK, primary_key=True, autoincrement=True)
     title = Column(String(500), nullable=False)
     description = Column(Text, nullable=False)
     category = Column(Enum(ComplaintCategory), nullable=False)

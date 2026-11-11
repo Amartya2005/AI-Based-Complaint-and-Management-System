@@ -1,0 +1,43 @@
+# =============================================================================
+# Supporting services only (MySQL + Redis) for running the backend and frontend
+# directly on your machine. Not needed if you use the default SQLite database.
+#
+#   docker compose -f docker-compose.dev.yml up -d
+#
+# Then in .env:
+#   DATABASE_URL=mysql+pymysql://root:ccms_dev_password@127.0.0.1:3306/ComplaintManagement
+#   REDIS_URL=redis://localhost:6379/0
+# =============================================================================
+
+services:
+  mysql:
+    image: mysql:8
+    container_name: ccms-mysql-dev
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ccms_dev_password
+      MYSQL_DATABASE: ComplaintManagement
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_dev_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -pccms_dev_password --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    container_name: ccms-redis-dev
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mysql_dev_data:

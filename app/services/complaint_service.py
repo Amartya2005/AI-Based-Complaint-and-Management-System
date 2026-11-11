@@ -288,3 +288,81 @@ def update_complaint_status(
     )
 
     return complaint
+
+
+def _get_visible_complaint(db: Session, complaint_id: int, current_user: User) -> Complaint:
+    """Load a complaint and enforce role visibility (student=own, staff=assigned, admin=all)."""
+    complaint = db.query(Complaint).filter(Complaint.id == complaint_id).first()
+    if not complaint:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found")
+    if current_user.role == UserRole.STUDENT and complaint.student_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not your complaint")
+    if current_user.role == UserRole.STAFF and complaint.assigned_to != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Complaint is not assigned to you")
+    return complaint
+
+
+def _history_rows(db: Session, complaint_id: int) -> List[dict]:
+    rows = (
+        db.query(ComplaintStatusHistory)
+        .filter(ComplaintStatusHistory.complaint_id == complaint_id)
+        .order_by(ComplaintStatusHistory.changed_at.asc(), ComplaintStatusHistory.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "complaint_id": row.complaint_id,
+            "old_status": row.old_status,
+            "new_status": row.new_status,
+            "remarks": row.remarks,
+            "changed_by": row.changed_by,
+            "changed_by_name": row.changed_by_user.name if row.changed_by_user else None,
+            "changed_at": row.changed_at,
+        }
+        for row in rows
+    ]
+
+
+def get_complaint_history(db: Session, complaint_id: int, current_user: User) -> List[dict]:
+    _get_visible_complaint(db, complaint_id, current_user)
+    return _history_rows(db, complaint_id)
+
+
+def get_complaint_detail(db: Session, complaint_id: int, current_user: User) -> dict:
+    from app.models.attachment import Attachment
+    from app.models.staff_rating import StaffRating
+    from app.schemas.complaint import ComplaintOut
+
+    complaint = _get_visible_complaint(db, complaint_id, current_user)
+
+    attachments = (
+        db.query(Attachment)
+        .filter(Attachment.complaint_id == complaint_id)
+        .order_by(Attachment.created_at.desc())
+        .all()
+    )
+    rating = db.query(StaffRating).filter(StaffRating.complaint_id == complaint_id).first()
+
+    detail = ComplaintOut.model_validate(complaint).model_dump()
+    detail.update(
+        {
+            "student_name": complaint.student.name if complaint.student else None,
+            "assignee_name": complaint.assignee.name if complaint.assignee else None,
+            "department_name": complaint.department.name if complaint.department else None,
+            "status_history": _history_rows(db, complaint_id),
+            "attachments": [
+                {
+                    "id": att.id,
+                    "original_name": att.original_name,
+                    "size_bytes": att.size_bytes,
+                    "mime_type": att.mime_type,
+                    "created_at": att.created_at,
+                    "uploaded_by_name": att.uploaded_by_user.name if att.uploaded_by_user else None,
+                }
+                for att in attachments
+            ],
+            "rating": rating,
+        }
+    )
+    return detail

@@ -71,3 +71,10 @@ htmlcov/
 *.tmp
 *.bak
 docker-compose.override.yml
+
+# Not needed in the backend image
+client/
+legacy/
+docs/
+*.db
+*.sqlite3

@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 # Make app importable
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from app.database import SessionLocal
+from app.database import SessionLocal, create_all_tables
 from app.models.user import User, UserRole
 from app.models.department import Department
 from app.models.complaint import Complaint, ComplaintStatus, ComplaintCategory
@@ -100,6 +100,7 @@ def get_level(score: int) -> str:
     return "LOW"
 
 def seed():
+    create_all_tables()  # make seeding work on a brand-new database
     db = SessionLocal()
     try:
         # --- Idempotency check (covers old minimal seeds + re-runs) ---
@@ -320,6 +321,12 @@ def seed():
             if (idx + 1) % 10 == 0:
                 db.commit()  # partial commits to avoid long tx
 
+        db.commit()
+
+        # Build rating summaries (used by smart reassignment and rating stats).
+        from app.services.rating_service import update_staff_rating_summary
+        for staff in staff_map.values():
+            update_staff_rating_summary(db, staff.id)
         db.commit()
 
         print(f"[seed] Created {created_complaints} complaints with history/ratings where applicable.")
