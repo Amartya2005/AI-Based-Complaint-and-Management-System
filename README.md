@@ -1,6 +1,13 @@
-# College Complaint Management System
+# CCMS: Complaint Classification & Management System
 
 [![CI](https://github.com/Amartya2005/AI-Based-Complaint-and-Management-System/actions/workflows/ci.yml/badge.svg)](https://github.com/Amartya2005/AI-Based-Complaint-and-Management-System/actions/workflows/ci.yml)
+
+**At a glance**
+
+- **What:** complaint intake, ML classification, routing, escalation and analytics for colleges, with separate student, staff and admin roles.
+- **Stack:** FastAPI · SQLAlchemy · MySQL/MariaDB (SQLite for local dev) · Redis · React + Vite · Docker · Nginx · GitHub Actions CI
+- **AI:** TF-IDF + Logistic Regression classifier with a rule-based fallback, plus a local LLM (Ollama) for department routing
+- **Live demo:** https://ai-based-complaint-and-management-s.vercel.app
 
 College Complaint Management System (CCMS) is a full-stack complaint intake, routing, escalation, tracking, analytics, and staff feedback platform for educational institutions. It is built with a FastAPI backend, a React + Vite frontend, SQLAlchemy ORM, MySQL/MariaDB, JWT authentication, and a background priority scheduler.
 
